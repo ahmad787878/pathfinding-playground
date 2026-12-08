@@ -1548,5 +1548,57 @@ muds(n){
     }
   }
 }
+function bgFx(){
+  const st=document.createElement("style");
+  st.textContent=`
+  html{background: radial-gradient(circle at top,#1e1b4b,#020617 70% ) fixed; min-height:100%;}
+  body{margin:0;}
+  .bgfx{position:fixed; inset:0; width:100%; height:100%; pointer-events:none; z-index:-1;}
+  .trail{
+  fill:none;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+  stroke-width:2.5;
+  filter:drop-shadow(0 0 5px currentColor);
+  animation: run 4s linear forwards;
+  }
+  @keyframes run{
+  from{stroke-dashoffset: var(--a);}
+  to{ stroke-dashoffset:var(--b);}
+  }
+`;
+document.head.appendChild(st);
+const sv=el("svg", {class:"bgfx", "aria-hidden":"true" });
+const defs=el("defs");
+const pat=el("pattern", {id:"bggrid", width:40, height:40, patternUnits:"userSpaceOnUse"});
+pat.append(el("path", {d:"M40 0H0V40", fill:"none", stroke:"#1e293b", "stroke-width":1, opacity:0.5}));
+defs.append(pat);
+sv.append(defs, el("rect", {width:"100%", height:"100%", fill:"url(#bggrid)"}));
+document.body.append(sv);
+const cols=["#2dd4bf", "#fbbf24", "#f43f5e", "#38bdf8", "#c084fc"];
+const shoot=()=>{
+  if(document.hidden || sv.childElementCount>40) return;
+  let x=40*Math.floor(Math.random()*innerWidth/40);
+  let y=40*Math.floor(Math.random()*innerHeight/40);
+  const pts=[`${x},${y}`];
+  let len=0;
+  for(let i=0; i<8; i++){
+    const [dy, dx]=pick(D4);
+    const n=40*(1+Math.floor(Math.random()*4));
+    x+=dx*n;
+    y+=dy*n;
+    len+=n;
+    pts.push(`${x},${y}`);
+  }
+  const col=pick(cols);
+  const p=el("polyline", {
+  class:"trail", points:pts.join(" "), stroke:col, color:col, "stroke-dasharray":`120 ${len}`, style:`--a:120px; --b:${-len}px`});
+  p.addEventListener("animationend", ()=>p.remove());
+  sv.append(p);
+  };
+  setInterval(shoot, 700);
+  shoot();
+}
+bgFx();
 customElements.define("pathfinding-grid", PGrid);
 document.body.append(document.createElement("pathfinding-grid"));
