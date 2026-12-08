@@ -89,13 +89,13 @@ const MSG={
 };
 const wait=ms=>new Promise(res=>setTimeout(res, ms));
 
-function el(tag, at={}) {
+function el(tag, at={}){
   const n=document.createElementNS(NS, tag);
   for (const k in at) n.setAttribute(k, at[k]);
   return n;
 }
 
-function txt(p, v, x, y, at={}) {
+function txt(p, v, x, y, at={}){
   const n=el("text", { x, y, ...at });
   n.textContent=v;
   p.append(n);
@@ -173,21 +173,28 @@ class PGrid extends HTMLElement{
     this.chTm=null;
     this.chCd=null;
     this.chKey=e=> this.chMove(e);
+    this.q=false;
+    this.qd=1;
+    this.qs=0;
+    this.qtm=null;
+    this.qsave=null;
+    this.qpath=[];
+    this.qkey=e=>this.qKey(e);
 
     this.css();
 
     this.sv = el("svg",{
-      viewBox:"0 0 720 850", width:"100%", height:"850", role:"application", "aria-label":"Pathfinding Playground"
-    });
+      viewBox: "0 0 720 1030", width: "100%", height: "1030", role:"application", "aria-label":"Pathfinding Playground"});
 
     this.shadowRoot.append(this.sv);
-
     this.mkGrid();
     this.mkCtrl();
     this.mkStats();
     this.mkLearn();
     this.mkBoard();
     this.mkHeap();
+    this.hp.setAttribute("transform", "translate(0 180)");
+    this.mkQuest();
     this.upStats();
 
     this.stop =()=>{
@@ -250,7 +257,7 @@ class PGrid extends HTMLElement{
         transition:cx 0.15s, cy 0.15s;
       }
       .toast,
-      .scoreboard {
+      .scoreboard{
         opacity:0;
         transform:translateY(-8px);
         transition:opacity 0.3s, transform 0.3s;
@@ -381,12 +388,12 @@ class PGrid extends HTMLElement{
   }
 
   mkGrid(){
-    const g = el("g", { id:"grid" });
+    const g = el("g", { id:"grid"});
     this.sv.append(g);
 
-    for (let r=0; r<RN; r++) {
-      for (let c=0; c<CN; c++) {
-        const cell=el("rect", {
+    for (let r=0; r<RN; r++){
+      for (let c=0; c<CN; c++){
+        const cell=el("rect",{
           x: GX + c*CS+1,
           y:GY+r*CS+1,
           width:CS-2,
@@ -405,10 +412,13 @@ class PGrid extends HTMLElement{
     }
 
     this.pl=el("polyline", { class: "path-line overlay", points: "" });
-    this.sd=el("circle", { r:CS/2-3, fill: COL.start, class: "dot overlay" });
-    this.ed=el("circle", { r:CS/2-3, fill: COL.end, class: "dot overlay" });
+    this.ql=el("polyline", {class:"overlay", points:"", fill:"none", stroke:"#38bdf8", "stroke-width":10, "stroke-linecap":"round", "stroke-linejoin":"round"});
+    this.qdot=el("circle", {r:5, fill:"#38bdf8", stroke:"#0f172a", "stroke-width":2, class:"overlay", visibility:"hidden"});
+    this.qring=el("circle", {r:10, fill:"none", stroke:"#c084fc", "stroke-width":3, class:"overlay", visibility:"hidden"});
+    this.sd=el("circle", { r:CS/2-3, fill: COL.start, class: "dot overlay"});
+    this.ed=el("circle", { r:CS/2-3, fill: COL.end, class: "dot overlay"});
 
-    this.tb=el("g", { class: "toast overlay" });
+    this.tb=el("g", {class: "toast overlay" });
 
     this.tb.append(
       el("rect", {
@@ -427,7 +437,7 @@ class PGrid extends HTMLElement{
       "dominant-baseline": "middle"
     });
 
-    this.sv.append(this.pl, this.sd, this.ed);
+    this.sv.append(this.ql, this.pl, this.sd, this.ed, this.qdot, this.qring);
     this.dots();
   }
   ctr(r, c){
@@ -447,7 +457,7 @@ class PGrid extends HTMLElement{
   this.ed.setAttribute("cy", b.y);
 }
 toast(m){
-  this.tt.textContent = m;
+  this.tt.textContent=m;
   this.tb.classList.add("show");
 
   clearTimeout(this.tm);
@@ -458,6 +468,12 @@ say(kind, n="", name=""){
 }
 onDown(e,r,c){
   if(e.button!==0) return;
+  if(this.q){
+    e.preventDefault();
+    this.dn=true;
+    this.qMove(r, c);
+    return;
+  }
   if(this.ch){
   e.preventDefault();
   this.chWall(r, c);
@@ -474,6 +490,10 @@ onDown(e,r,c){
 }
 
  onEnter(r,c){
+  if(this.q){
+    if(this.dn) this.qMove(r, c);
+    return;
+  }
     if (!this.dn || this.run) return;
 
 if (this.dg) this.move(this.dg,r,c);
@@ -545,14 +565,13 @@ move(which, r, c){
       this.spb[k]=this.btn(this.pn, 513+i*64, 158, 60, 24, name, () => this.setSpeed(k, ms), 10.5);
     });
 
-    this.btn(this.pn, 513, 196, 124, 32, "Run", ()=>this.go(), 13, "primary");
-    this.btn(this.pn, 641, 196, 60, 32, "Race 🏁", ()=>this.race(), 11, "race");
-    this.btn(this.pn, 513, 234, 60, 26, "Maze", ()=>this.maze(), 10);
-    this.btn(this.pn, 577, 234, 60, 26, "Clear path",() =>this.clrPath(), 9);
-    this.btn(this.pn, 641, 234, 60, 26, "Clear walls", ()=>this.clrWalls(), 9);
-
-    this.btn(this.pn, 513, 267, 188, 29, "Chase 🐭", ()=>this.chase(), 12, "race");
-
+    this.btn(this.pn, 513, 196,124, 32, "Run", ()=>this.go(), 13,"primary");
+    this.btn(this.pn, 641,196, 60, 32, "Race 🏁", ()=>this.race(),11, "race");
+    this.btn(this.pn, 513, 234,60, 26, "Maze", ()=>this.maze(),10);
+    this.btn(this.pn, 577, 234, 60,26, "Clear path",() =>this.clrPath(), 9);
+    this.btn(this.pn, 641,234, 60, 26, "Clear walls", ()=>this.clrWalls(), 9);
+    this.btn(this.pn, 513,267,90, 29, "Chase 🐭", ()=>this.chase(),11, "race");
+    this.btn(this.pn, 607, 267,94,29, "PathQuest 🎮", ()=>this.quest(), 10.5, "primary");
     this.act(this.ab, this.al);
     this.act(this.mb, this.md);
     this.act(this.spb, this.sm);
@@ -648,14 +667,14 @@ move(which, r, c){
   }
   mkHeap(){
     this.hp=el("g", {id:"heap"});
-    this.sv.append(this.hp); 
+    this.sv.append(this.hp);
     this.hp.append(el("rect", { x:10, y:520, width:700, height:320, rx:12, class:"frame" }));
     txt(this.hp, "Priority queue", 25,545, { class:"title" });
     this.hn=txt(this.hp,"queue size: 0", 695,545, { class:"label", "text-anchor": "end" });
     this.ht = txt(this.hp, "Run an algorithm to see its queue.", 25,565, { class:"small" });
     this.hd =el("g");
     this.hp.append(this.hd);
-    txt(this.hp, "The heap always keeps the cheapest cell on top.", 25, 825, {class: "learn-text"});
+    txt(this.hp, "The heap always keeps the cheapest cell on top.", 25, 825, {class:"learn-text"});
   }
   hpPos(i){
     const l=Math.floor(Math.log2(i+1));
@@ -672,7 +691,7 @@ move(which, r, c){
     this.ht.textContent=s.bfs? "BFS · first in, first out · cell IDs (front on left)": `${s.guess ? "A* · f =g+h": "Dijkstra · distance"} · yellow = next valid root · grey=outdated`;
     if(s.skip) this.ht.textContent += " · skipped stale entry";
     if(s.bfs){
-      s.a.forEach((id, i) => {
+      s.a.forEach((id, i)=>{
         const x=25+i*44;
         this.hd.append(el("rect", {x, y:615, width: 40, height:34, rx:5, fill: i===0? "#fbbf24" : "#1e293b", stroke: "#334155" }));
         txt(this.hd, id, x + 20, 632, { "font-size": 11, "text-anchor": "middle", "dominant-baseline": "middle", style: i === 0 ? "fill:#422006" : "" });
@@ -709,7 +728,7 @@ move(which, r, c){
   this.sv.append(this.bd, this.tb);
   }
   showBd(scores) {
-    const rk=[...scores].sort((a, b) => {
+    const rk=[...scores].sort((a, b)=>{
       if (a.found!==b.found) return a.found ?-1:1;
       if (a.cost!==b.cost) return a.cost-b.cost;
       return a.explored-b.explored;
@@ -729,35 +748,35 @@ move(which, r, c){
      if (rk[0].found) this.say("raceWin", "", rk[0].name);
     else this.say("raceNone");
   }
-  hideBd() {
+  hideBd(){
     if (this.bd) this.bd.classList.remove("show");
   }
-  idx(r, c) {
-    return r * CN + c;
+  idx(r, c){
+    return r*CN+c;
   }
   pos(i) {
-    return { r: Math.floor(i / CN), c: i % CN };
+    return { r:Math.floor(i/CN), c:i%CN };
   }
-  nb(r, c) {
+  nb(r, c){
     const out=[];
     for (const [dr, dc] of D4) {
-      const nr = r + dr;
-      const nc = c + dc;
-      if (nr >= 0 && nr < RN && nc >= 0 && nc < CN && this.gr[nr][nc] !== "wall"){
+      const nr=r+dr;
+      const nc=c+dc;
+      if (nr>=0&& nr<RN && nc>=0 && nc<CN && this.gr[nr][nc]!=="wall"){
         out.push(this.idx(nr, nc));
       }
     }
     return out;
   }
-  cost(r, c) {
-    return this.gr[r][c] === "mud" ? MUD : 1;
+  cost(r, c){
+    return this.gr[r][c]==="mud"?MUD:1;
   }
-  trace(prev, s, g) {
-      if(s === g) return [s];
+  trace(prev, s, g){
+      if(s===g)return [s];
     if (!prev.has(g)) return [];
   const p=[g];
   let cur=g;
-  while (cur!==s) {
+  while (cur!==s){
     const b=prev.get(cur);
     if (b===undefined) return [];
     cur=b;
@@ -791,10 +810,10 @@ move(which, r, c){
       snap(cur);
       if(cur===g) break;
     }
-    return {order, path: this.trace(prev, s, g), frames};
+    return {order, path: this.trace(prev, s, g),frames};
   }
 
-  dijkstra() {
+  dijkstra(){
     return this.wsearch(false);
   }
   astar(rec=true){
@@ -986,6 +1005,7 @@ this.clrPath();
     }
   }
   clrPath(){
+    this.qStop();
     this.chStop();
     this.rid++;
     this.run=false;
@@ -1116,6 +1136,323 @@ this.clrPath();
     window.removeEventListener("keydown", this.chKey);
     this.pl.setAttribute("points", "");
   }
+  mkQuest(){
+    this.qp=el("g", {id:"quest"});
+    this.sv.append(this.qp);
+    this.qp.append(el("rect", {x:10, y:520, width:700, height:175, rx:12, class:"frame"}));
+    txt(this.qp, "PathQuest · Human vs Bot", 25,545, {class:"title"});
+    this.qst=txt(this.qp, "streak: 0 🔥", 695, 545, {class:"label", "text-anchor":"end"});
+    this.qb={};
+    ["Easy","Medium", "Hard", "Nightmare"].forEach((name,i)=>{
+      this.qb[i]=this.btn(this.qp, 25+i*105, 555, 100, 26, name, ()=>this.qLevel(i), 11);
+    });
+    this.act(this.qb, String(this.qd));
+    this.btn(this.qp, 445, 555, 80, 26, "New puzzle", ()=>this.quest(), 10,"primary");
+    this.btn(this.qp, 530, 555, 75, 26, "Retry", ()=>this.quest(true), 10);
+    this.btn(this.qp, 610, 555, 85, 26, "Undo", ()=>this.qUndo(), 10);
+    this.qmsg=txt(this.qp, "Choose a difficulty, then start a new puzzle.", 25, 603,{class:"learn-text"});
+    this.qinfo=txt(this.qp, "Click, graq pr use arrows/WASD. Mud cost 5. Reach red to finish.", 25, 621, {class:"learn-text"});
+    this.qres=txt(this.qp, "Blue= you path · Yellow = optimal route", 25, 641,{class:"learn-text"});
+    this.qwhy=txt(this.qp, "The bot finds the cheapest path, not necessarily the shortest.", 25, 660, {class:"learn-text"});
+    this.qhint=txt(this.qp,"", 25, 681, {class:"small"});
+    this.btn(this.qp, 610, 650, 85, 30, "Hint 💡", ()=>this.qHint(), 11);
+  }
+  qLevel(i){
+    if(this.run && !this.q) return;
+    if(this.qd!==i){
+      this.clrPath();
+      this.qd=i;
+      this.qs=0;
+      this.qst.textContent="Streak: 0 🔥";
+    }
+    this.act(this.qb, String(this.qd));
+    this.quest();
+  }
+  qGen(){
+    const d=this.qd;
+    const lo=[8,16,24,32][d];
+    const hi=[20, 30, 46, 64][d];
+    const gap=[0, 0, 4, 8][d];
+    const old={gr:this.gr, st:this.st, en:this.en};
+    for(let t=0; t<200; t++){
+      this.gr=Array.from({length:RN}, ()=>Array(CN).fill("empty"));
+      if(d<2){
+        for(let r=0; r<RN; r++){
+          for(let c=0; c<CN; c++){
+            if(Math.random()<[0.12, 0.24][d]) this.gr[r][c]="wall";
+          }
+        }
+      }else{
+        this.gr=Array.from({length:RN}, ()=> Array(CN).fill("wall"));
+        const a={r:1+2*Math.floor(Math.random()*((RN-1)/2)), c:1+2*Math.floor(Math.random()*((CN-1)/2))};
+        this.gr[a.r][a.c]="empty";
+        const stack=[a];
+        while(stack.length){
+          const cur=stack[stack.length-1];
+          const opts=[];
+          for(const [dr, dc] of D4){
+            const r=cur.r+dr*2, c=cur.c+dc*2;
+            if(this.inb(r,c) && this.gr[r][c]==="wall") opts.push({r,c});
+          }
+          if(!opts.length){
+            stack.pop();
+            continue;
+          }
+          const nx=pick(opts);
+          this.gr[(cur.r+nx.r)/2][(cur.c+nx.c)/2]="empty";
+          this.gr[nx.r][nx.c]="empty";
+          stack.push(nx);
+        }
+        this.loops(d===2?30:22);
+      }
+      const free=[];
+      for(let r=0; r<RN; r++){
+      for(let c=0; c<CN; c++){
+          if(this.gr[r][c]!=="wall") free.push(this.idx(r,c));
+        }
+      }
+      if(free.length<2) continue;
+      const s=pick(free);
+      const g=pick(free);
+      if(this.hh(s,g)<[6,10,12,14][d]) continue;
+      this.st=this.pos(s);
+      this.en=this.pos(g);
+      const b=this.bfs().path;
+      if(b.length-1<lo || b.length-1>hi) continue;
+      for(const id of free){
+        if(id===s || id===g) continue;
+        const {r,c}=this.pos(id);
+        if(Math.random()<[0,0.16,0.22,0.30][d]) this.gr[r][c]="mud";
+      }
+      if(d>=2){
+        for(const id of b.slice(1,-1)){
+          if(Math.random()<0.38){
+            const {r,c}=this.pos(id);
+            this.gr[r][c]="mud";
+          }
+        }
+      }
+      const p=this.astar(false).path;
+      if(!p.length || p.length-1>hi+12 || this.pcost(b)-this.pcost(p)<gap) continue;
+      return {gr:this.gr.map(row=>[...row]), st:{...this.st}, en:{...this.en}, p, b, d, won:false};
+    }
+    this.gr=old.gr;
+    this.st=old.st;
+    this.en=old.en;
+    return null;
+  }
+  quest(retry=false){
+    if(this.run && !this.q) return;
+    const saved=retry?this.qsave:null;
+    if(retry && !saved){
+      this.toast("start a puzzle first bestie");
+      return;
+    }
+    this.clrPath();
+    const v=saved || this.qGen();
+    if(!v){
+      this.toast("no puzzle this time, try again chad");
+      return;
+    }
+    this.qsave=v;
+    this.gr=v.gr.map(row=>[...row]);
+    this.st={...v.st};
+    this.en={...v.en};
+    this.qd=v.d;
+    this.act(this.qb, String(this.qd));
+    this.clrMarks();
+    this.dots();
+    this.q=true;
+    this.run=true;
+    this.qpath=[this.idx(this.st.r,this.st.c)];
+    this.qsec=[40,30,25,20][this.qd];
+    this.qat=performance.now();
+    this.qleft=[2,2,1,1][this.qd];
+    this.qdist=this.qDist();
+    this.qmsg.textContent="Find the cheapest route before time runs out!";
+    this.qinfo.textContent=`Goal: ${[60,75,90,100][this.qd]}% efficiency · normal cell = 1 · mud = 5`;
+    this.qres.textContent="Blue = your path · Yellow = bot route (hidden until finish)";
+    this.qwhy.textContent="Undo is free. Backtrack one cell or press Backspace.";
+    this.qhint.textContent=`hints left: ${this.qleft}`;
+    this.qLine();
+    this.qStats();
+    window.addEventListener("keydown", this.qkey);
+    this.qtm=setInterval(()=>this.qTime(),100);
+    this.toast("your turn to cook 🧠");
+  }
+  qTime(){
+    if(!this.q) return false;
+    const t=(performance.now()-this.qat)/1000;
+    this.qsec=Math.max(0,Math.ceil([40,30,25,20][this.qd]-t));
+    if(t>=[40,30,25,20][this.qd]){
+      this.qEnd(false);
+      return false;
+    }
+    this.qStats();
+    return true;
+  }
+  qMove(r,c){
+    if(!this.qTime()) return;
+    if(r<0 || r>=RN || c<0 || c>=CN || this.gr[r][c]==="wall") return;
+    const id=this.idx(r,c);
+    const last=this.qpath[this.qpath.length-1];
+    if(this.hh(id, last)!==1) return;
+    if(id===this.qpath[this.qpath.length-2]) this.qpath.pop();
+    else if(this.qpath.includes(id)) return;
+    else this.qpath.push(id);
+    this.qLine();
+    this.qStats();
+    if(this.isE(r,c)) this.qEnd(true);
+  }
+  qKey(e){
+    if(!this.q) return;
+    const keys={arrowup:[-1, 0], w:[-1,0], arrowdown:[1,0], s:[1,0], arrowleft:[0,-1], a:[0,-1], arrowright:[0,1], d:[0,1]};
+    const k=e.key.toLowerCase();
+    if(k==="backspace"){
+      e.preventDefault();
+      this.qUndo();
+      return;
+    }
+    const d=keys[k];
+    if(!Array.isArray(d)) return;
+    e.preventDefault();
+    const {r,c}=this.pos(this.qpath[this.qpath.length-1]);
+    this.qMove(r+d[0], c+d[1]);
+  }
+  qUndo(){
+    if(!this.qTime() || this.qpath.length<2) return;
+    this.qpath.pop();
+    this.qLine();
+    this.qStats();
+  }
+  qPts(path){
+    return path.map(id=>{
+      const {r,c}=this.pos(id);
+      const {x,y}=this.ctr(r,c);
+      return `${x},${y}`;
+    }).join(" ");
+  }
+  qLine(){
+    this.ql.setAttribute("points", this.qPts(this.qpath));
+    const {r,c}=this.pos(this.qpath[this.qpath.length-1]);
+    const {x, y}=this.ctr(r,c);
+    this.qdot.setAttribute("cx", x);
+    this.qdot.setAttribute("cy", y);
+    this.qdot.setAttribute("visibility","visible");
+    this.qring.setAttribute("visibility","hidden");
+    this.qhint.textContent=`hint left: ${this.qleft}`;
+  }
+  qStats(){
+    ["time", "steps", "cost"].forEach((v,i)=> this.sl[i].textContent=v);
+    this.ex.textContent=`${this.qsec}s`;
+    this.ln.textContent=this.qpath.length-1;
+    this.ct.textContent=this.pcost(this.qpath);
+    this.stx.textContent="PathQuest";
+  }
+  qDist(){
+    const dist=Array(TOT).fill(Infinity);
+    const g=this.idx(this.en.r, this.en.c);
+    const pq=new Heap((a, b)=>a.d-b.d);
+    dist[g]=0;
+    pq.push({id:g, d:0});
+    while(pq.size){
+      const v=pq.pop();
+      if(v.d!==dist[v.id]) continue;
+      const {r,c}=this.pos(v.id);
+      for(const id of this.nb(r, c)){
+        const nd=v.d+this.cost(r, c);
+        if(nd>=dist[id]) continue;
+        dist[id]=nd;
+        pq.push({id, d:nd});
+      }
+    }
+    return dist;
+  }
+  qRing(id){
+    const {r,c}=this.pos(id);
+    const {x, y}=this.ctr(r,c);
+    this.qring.setAttribute("cx", x);
+    this.qring.setAttribute("cy", y);
+    this.qring.setAttribute("visibility", "visible");
+  }
+  qHint(){
+    if(!this.qTime() || !this.qleft) return;
+    const last=this.qpath[this.qpath.length-1];
+    const {r, c}=this.pos(last);
+    const good=this.nb(r, c).filter(id=>{
+      const p=this.pos(id);
+      return this.cost(p.r, p.c)+this.qdist[id]===this.qdist[last];
+    });
+    const next=good.find(id=>!this.qpath.includes(id));
+    if(next===undefined){
+      if(good.length) this.qhint.textContent="Undo until you can follow a new route.";
+      return;
+    }
+    this.qleft--;
+    this.qRing(next);
+    this.qhint.textContent=`Purple ring = cheapest next step · hints left: ${this.qleft}`;
+  }
+  qEnd(found){
+    if(!this.q) return;
+    this.q=false;
+    this.run=false;
+    clearInterval(this.qtm);
+    this.qtm=null;
+    window.removeEventListener("keydown", this.qkey);
+    this.qdot.setAttribute("visibility", "hidden");
+    this.qring.setAttribute("visibility", "hidden");
+    const p=this.qsave.p;
+    const cost=this.pcost(this.qpath);
+    const opt=this.pcost(p);
+    const eff=found?100*opt/cost:0;
+    const win=found && eff+1e-9>=[60,75,90,100][this.qd];
+    if(win && !this.qsave.won){
+      this.qs++;
+      this.qsave.won=true;
+    }else if(!win) this.qs=0;
+    this.qst.textContent=`streak: ${this.qs} 🔥`;
+    this.pl.setAttribute("points", this.qPts(p));
+    ["your cost", "bot cost", "efficiency"].forEach((v,i)=> this.sl[i].textContent=v);
+    this.ex.textContent=cost;
+    this.ln.textContent=opt;
+    this.ct.textContent=found? `${eff.toFixed(0)}%`:"—";
+    this.stx.textContent=win?"Quest won":found?"Try again":"Time up";
+    this.qmsg.textContent=!found?"Time's up 💀": win?pick(["you cooked 🔥", "main character energy 🏆", "human.exe is built different"]): "The bot cooked you 💀";
+    this.qinfo.textContent=found? `Your steps: ${this.qpath.length-1} · A* steps: ${p.length-1} · extra cost: ${cost-opt}` : "You did not reach the red dot. Retry to improve.";
+    this.qres.textContent=`BFS shortest route cost: ${this.pcost(this.qsave.b)} · A* cheapest route: ${opt}`;
+    this.qwhy.textContent=found && cost===opt?"Optimal route! No cheaper path exsists.":"Follow the yellow route to learn a cheaper way.";
+    for(let i=1; i<this.qpath.length; i++){
+      const id=this.qpath[i];
+      const {r,c}=this.pos(id);
+      const extra=this.cost(r,c)+this.qdist[id]-this.qdist[this.qpath[i-1]];
+      if(extra<=0) continue;
+      this.qRing(id);
+      this.qwhy.textContent=`First costly move: row${r+1}, col${c+1} adds ${extra} avoidable cost.`;
+      break;
+    }
+    this.qhint.textContent="Purple ring marks the first costly move, if any. Retry or play a new puzzle";
+    this.toast(this.qmsg.textContent);
+  }
+  qStop(){
+    if(this.q){
+      this.qs=0;
+      this.qst.textContent="Streak: 0 🔥";
+    }
+    this.q=false;
+    clearInterval(this.qtm);
+    this.qtm=null;
+    window.removeEventListener("keydown", this.qkey);
+    this.qsave=null;
+    this.qpath=[];
+    this.ql.setAttribute("points", "");
+    this.qdot.setAttribute("visibility", "hidden");
+    this.qring.setAttribute("visibility", "hidden");
+    this.qmsg.textContent="Choose difficult, then start a new puzzle.";
+    this.qinfo.textContent="Click, drag or use arrows/WASD. Mud costs 5. Reach red to finish.";
+    this.qres.textContent="Blue = your path · Yellow = optional route";
+    this.qwhy.textContent="The bot finds the cheapest path, not necessarily the shortest.";
+    this.qhint.textContent="";
+  }
   inb(r, c){
     return r>0 && r<RN-1 && c>0 && c<CN-1;
   }
@@ -1174,15 +1511,15 @@ this.clrPath();
     if (my!==this.rid) return;
     this.gr=fin;
       for(let r=0; r<RN; r++){
-        for (let c = 0; c < CN; c++) this.paint(r, c);
+        for (let c=0; c<CN; c++) this.paint(r, c);
       }
-    this.run = false;
+    this.run=false;
     this.say("maze");
     }
     loops(n) {
-    let a = 0;
-    let t = 0;
-    while (a < n && t < 500) {
+    let a=0;
+    let t=0;
+    while (a<n&& t<500) {
       t++;
       const r=1+Math.floor(Math.random()*(RN-2));
       const c=1+Math.floor(Math.random()*(CN-2));
@@ -1200,8 +1537,8 @@ muds(n){
   let t=0;
   while (a<n && t<500){
     t++;
-    const r=1+Math.floor(Math.random()* (RN-1));
-    const c=1+Math.floor(Math.random()*(CN-1));
+    const r=1+Math.floor(Math.random()* (RN-2));
+    const c=1+Math.floor(Math.random()*(CN-2));
 
     if(this.gr[r][c] !== "empty") continue;
     if(this.isS(r,c) || this.isE(r, c)) continue;
